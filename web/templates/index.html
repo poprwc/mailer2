@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Campañas — Campaign Mailer{% endblock %}
+{% block content %}
+<div class="flex items-center jbet mb-3">
+  <h1 style="font-size:20px;font-weight:700;color:#fff">Campañas</h1>
+  <a href="/campaign/new" class="btn btn-primary">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Nueva campaña
+  </a>
+</div>
+
+{% if campaigns %}
+<div class="card" style="padding:0;overflow:hidden">
+  <table>
+    <thead>
+      <tr>
+        <th>Campaña</th>
+        <th>Asunto</th>
+        <th>Estado</th>
+        <th>Creada</th>
+        <th style="text-align:right">Acciones</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in campaigns %}
+      <tr onclick="window.location='/campaign/{{ c[0] }}'" style="cursor:pointer">
+        <td style="font-weight:600;color:#fff">{{ c[1] }}</td>
+        <td class="text-muted">{{ c[2][:55] }}{% if c[2]|length > 55 %}…{% endif %}</td>
+        <td>
+          {% if c[3]=='draft' %}<span class="badge b-gray">Borrador</span>
+          {% elif c[3]=='sending' %}<span class="badge b-green">▶ Enviando</span>
+          {% elif c[3]=='paused' %}<span class="badge b-yellow">⏸ Pausado</span>
+          {% elif c[3]=='done' %}<span class="badge b-blue">✓ Finalizado</span>
+          {% else %}<span class="badge b-gray">{{ c[3] }}</span>{% endif %}
+        </td>
+        <td class="text-muted text-sm">{{ c[4]|string|truncate(16,True,'') }}</td>
+        <td style="text-align:right" onclick="event.stopPropagation()">
+          <div class="flex gap-2" style="justify-content:flex-end">
+            <a href="/campaign/{{ c[0] }}" class="btn btn-ghost btn-xs">Abrir</a>
+            <button class="btn btn-danger btn-xs" onclick="delCampaign({{ c[0] }},this)">Borrar</button>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="card" style="text-align:center;padding:56px 20px">
+  <div style="font-size:40px;margin-bottom:12px">📭</div>
+  <p class="text-muted" style="margin-bottom:18px">No hay campañas todavía</p>
+  <a href="/campaign/new" class="btn btn-primary">Crear primera campaña</a>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+async function delCampaign(cid,btn){
+  if(!confirm('¿Borrar campaña y todos sus datos?'))return;
+  const r=await api('/api/campaign/delete/'+cid);
+  if(r.ok){btn.closest('tr').remove();toast('Campaña borrada');}
+}
+</script>
+{% endblock %}

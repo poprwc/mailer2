@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block title %}Configuración{% endblock %}
+{% block content %}
+<h1 style="font-size:20px;font-weight:700;color:#fff;margin-bottom:20px">Configuración</h1>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+
+<div>
+  <div class="card mb-3">
+    <div class="card-title">📧 Servidor SMTP</div>
+    <div class="fg"><label>Host SMTP</label><input id="smtp_host" value="{{ cfg.smtp_host }}" placeholder="smtp.gmail.com"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="fg"><label>Puerto</label><input type="number" id="smtp_port" value="{{ cfg.smtp_port }}" placeholder="587"></div>
+      <div class="fg"><label>Protocolo</label>
+        <select id="smtp_sec"><option value="starttls" selected>STARTTLS (587)</option><option value="ssl">SSL (465)</option></select>
+      </div>
+    </div>
+    <div class="fg"><label>Usuario / Email</label><input type="email" id="smtp_user" value="{{ cfg.smtp_user }}" placeholder="tu@gmail.com"></div>
+    <div class="fg"><label>Contraseña / App Password</label><input type="password" id="smtp_pass" value="{{ cfg.smtp_pass }}" placeholder="••••••••••••••••"></div>
+    <hr>
+    <div class="fg"><label>Email remitente (From)</label><input type="email" id="smtp_from" value="{{ cfg.smtp_from }}" placeholder="noreply@tudominio.com"></div>
+    <div class="fg"><label>Nombre remitente</label><input id="smtp_from_name" value="{{ cfg.smtp_from_name }}" placeholder="ReggaeWorld Newsletter"></div>
+    <div class="flex gap-2">
+      <button class="btn btn-primary" onclick="saveAll()">Guardar</button>
+      <button class="btn btn-ghost" onclick="testSmtp()" id="test-btn">Probar conexión</button>
+    </div>
+    <div id="smtp-res" style="margin-top:10px;font-size:13px"></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🔒 Acceso al panel</div>
+    <div class="fg"><label>Usuario</label><input id="login_user" value="{{ cfg.login_user }}"></div>
+    <div class="fg"><label>Contraseña</label><input type="password" id="login_pass" value="{{ cfg.login_pass }}"></div>
+    <button class="btn btn-primary" onclick="saveAll()">Guardar</button>
+    <p class="text-xs text-muted mt-2">⚠ Cambiá la contraseña default antes de compartir la URL.</p>
+  </div>
+</div>
+
+<div>
+  <div class="card mb-3">
+    <div class="card-title">⏱ Cola de envíos</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="fg">
+        <label>Límite diario</label>
+        <input type="number" id="daily_limit" value="{{ cfg.daily_limit }}" min="1" oninput="calcRate()">
+        <span class="text-xs text-muted mt-2" style="display:block">emails por día</span>
+      </div>
+      <div class="fg">
+        <label>Intervalo</label>
+        <input type="number" id="interval_minutes" value="{{ cfg.interval_minutes }}" min="1" max="60" oninput="calcRate()">
+        <span class="text-xs text-muted mt-2" style="display:block">minutos entre emails</span>
+      </div>
+    </div>
+    <div style="background:var(--bg3);border-radius:8px;padding:10px 14px;font-size:12px;color:var(--muted);margin-bottom:14px">
+      📊 <strong id="calc-rate" style="color:#fff">—</strong>
+    </div>
+    <button class="btn btn-primary" onclick="saveAll()">Guardar</button>
+  </div>
+
+  <div class="card mb-3">
+    <div class="card-title">⏰ Configurar cron-job.org</div>
+    <p class="text-sm text-muted mb-3">
+      El envío automático lo hace <strong style="color:#fff">cron-job.org</strong> (gratis).<br>
+      Registrate en <a href="https://cron-job.org" target="_blank">cron-job.org</a> y creá un job con esta URL:
+    </p>
+    <div style="background:var(--bg3);border-radius:8px;padding:10px 14px;font-family:monospace;font-size:12px;word-break:break-all;color:var(--accent2)" id="cron-url">
+      Cargando…
+    </div>
+    <div class="flex gap-2 mt-2">
+      <button class="btn btn-ghost btn-sm" onclick="copyCronUrl()">📋 Copiar URL</button>
+    </div>
+    <div style="margin-top:12px;font-size:12px;color:var(--muted)">
+      <strong style="color:#fff">Configuración en cron-job.org:</strong><br>
+      • URL: la de arriba<br>
+      • Schedule: Every 5 minutes<br>
+      • Request method: GET<br>
+      • Enable: ✓
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🌐 URL pública de la app</div>
+    <div class="fg">
+      <label>App URL (para tracking + unsubscribe)</label>
+      <input id="app_url" value="{{ cfg.app_url }}" placeholder="https://tu-app.onrender.com">
+    </div>
+    <p class="text-xs text-muted mb-3">Esta URL se usa para el pixel de apertura y los links de baja en cada email. Configurala con tu URL de Render.</p>
+    <button class="btn btn-primary" onclick="saveAll()">Guardar</button>
+  </div>
+</div>
+
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+// Cargar URL del cron desde el servidor
+fetch('/api/settings/cron-url').then(r=>r.json()).then(d=>{
+  document.getElementById('cron-url').textContent = d.url;
+});
+
+function copyCronUrl(){
+  const url = document.getElementById('cron-url').textContent;
+  navigator.clipboard.writeText(url).then(()=>toast('URL copiada ✓'));
+}
+
+
+  const lim=parseInt(document.getElementById('daily_limit').value)||300;
+  const inv=parseInt(document.getElementById('interval_minutes').value)||5;
+  const posible=Math.floor(24*60/inv);
+  const real=Math.min(lim,posible);
+  document.getElementById('calc-rate').textContent=`Enviará ${real} emails/día • 1 cada ${inv} min • máximo posible: ${posible}/día`;
+}
+calcRate();
+
+async function saveAll(){
+  const fields=['smtp_host','smtp_port','smtp_user','smtp_pass','smtp_from',
+                'smtp_from_name','daily_limit','interval_minutes','login_user','login_pass','app_url'];
+  const d={};
+  fields.forEach(f=>{const el=document.getElementById(f);if(el)d[f]=el.value;});
+  const r=await api('/api/settings/save',d);
+  if(r.ok) toast('Configuración guardada ✓');
+  else toast('Error','err');
+}
+
+async function testSmtp(){
+  const btn=document.getElementById('test-btn');
+  btn.disabled=true;btn.textContent='Probando...';
+  const r=await api('/api/settings/test-smtp',{});
+  const el=document.getElementById('smtp-res');
+  el.style.color=r.ok?'var(--green)':'var(--red)';
+  el.textContent=(r.ok?'✓ ':'✗ ')+r.msg;
+  btn.disabled=false;btn.textContent='Probar conexión';
+}
+</script>
+{% endblock %}

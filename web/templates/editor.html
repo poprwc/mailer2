@@ -1,0 +1,413 @@
+{% extends "base.html" %}
+{% block title %}{{ campaign[1] if campaign else 'Nueva Campaña' }}{% endblock %}
+{% block content %}
+
+<div class="flex items-center gap-3 mb-3">
+  <a href="/" class="btn btn-ghost btn-sm">← Volver</a>
+  <h1 style="font-size:18px;font-weight:700;color:#fff;flex:1">
+    {{ campaign[1] if campaign else 'Nueva Campaña' }}
+  </h1>
+  {% if campaign %}
+  <div id="camp-status-badge">
+    {% if campaign[5]=='sending' %}<span class="badge b-green">▶ Enviando</span>
+    {% elif campaign[5]=='paused' %}<span class="badge b-yellow">⏸ Pausado</span>
+    {% elif campaign[5]=='done' %}<span class="badge b-blue">✓ Finalizado</span>
+    {% else %}<span class="badge b-gray">Borrador</span>{% endif %}
+  </div>
+  <button id="btn-start" class="btn btn-success btn-sm" onclick="startQueue()">▶ Iniciar envío</button>
+  <button id="btn-stop" class="btn btn-ghost btn-sm" onclick="stopQueue()" style="display:none">⏸ Pausar</button>
+  {% endif %}
+</div>
+
+{% if campaign and stats %}
+<!-- Stats row -->
+<div class="stats-grid">
+  <div class="stat">
+    <div class="stat-lbl">Total emails</div>
+    <div class="stat-val" id="st-total">{{ stats.total }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Pendientes</div>
+    <div class="stat-val" style="color:var(--yellow)" id="st-pending">{{ stats.pending }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Enviados</div>
+    <div class="stat-val" style="color:var(--green)" id="st-sent">{{ stats.sent }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Aperturas únicas</div>
+    <div class="stat-val" style="color:var(--blue)" id="st-opens">{{ stats.unique_opens }}</div>
+    <div class="stat-sub" id="st-open-rate">{{ stats.open_rate }}% open rate</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Rebotes</div>
+    <div class="stat-val" style="color:var(--red)" id="st-bounced">{{ stats.bounced }}</div>
+    <div class="stat-sub" id="st-bounce-rate">{{ stats.bounce_rate }}% bounce rate</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Bajas</div>
+    <div class="stat-val" style="color:var(--yellow)" id="st-unsubs">{{ stats.unsubs }}</div>
+    <div class="stat-sub" id="st-unsub-rate">{{ stats.unsub_rate }}% unsub rate</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Fallidos</div>
+    <div class="stat-val" style="color:var(--muted)" id="st-failed">{{ stats.failed }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-lbl">Enviados hoy</div>
+    <div class="stat-val" id="st-today">—</div>
+    <div class="stat-sub" id="st-limit">/ {{ get_setting('daily_limit') }} límite</div>
+  </div>
+</div>
+<!-- Progress bar -->
+<div class="prog-wrap mb-3">
+  <div class="prog-fill" id="prog-fill" style="background:var(--green);width:{% if stats.total %}{{ (stats.sent/stats.total*100)|round(1) }}{% else %}0{% endif %}%"></div>
+</div>
+{% endif %}
+
+<!-- Two-column layout -->
+<div style="display:grid;grid-template-columns:1fr 360px;gap:16px;align-items:start">
+
+<!-- LEFT: Editor -->
+<div>
+  <div class="card mb-3" style="padding:16px 20px">
+    <div class="fg">
+      <label>Nombre de la campaña</label>
+      <input id="c-name" value="{{ campaign[1] if campaign else '' }}" placeholder="Ej: Newsletter Junio 2025">
+    </div>
+    <div class="fg" style="margin-bottom:0">
+      <label>Asunto del email</label>
+      <input id="c-subject" value="{{ campaign[2] if campaign else '' }}" placeholder="Ej: Novedades de esta semana" oninput="scheduleSpam()">
+    </div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden">
+    <div class="tabs" style="padding:0 4px">
+      <button class="tab active" id="tab-html" onclick="showTab('html')">HTML</button>
+      <button class="tab" id="tab-text" onclick="showTab('text')">Texto plano</button>
+      <button class="tab" id="tab-preview" onclick="showTab('preview')">Vista previa</button>
+    </div>
+    <div id="pane-html" style="padding:14px">
+      <textarea id="c-html" style="height:400px;font-family:monospace;font-size:13px;resize:vertical" oninput="scheduleSpam()" placeholder="<h1>Hola,</h1>&#10;<p>Tu contenido aquí...</p>">{{ campaign[3] if campaign else '' }}</textarea>
+    </div>
+    <div id="pane-text" style="padding:14px;display:none">
+      <textarea id="c-text" style="height:400px;font-size:13px;resize:vertical" oninput="scheduleSpam()" placeholder="Versión texto plano (para clientes sin HTML)&#10;&#10;Hola,&#10;Tu contenido aquí...">{{ campaign[4] if campaign else '' }}</textarea>
+    </div>
+    <div id="pane-preview" style="display:none">
+      <div style="background:#fff;min-height:400px;padding:24px;border-radius:0 0 12px 12px" id="preview-content"></div>
+    </div>
+  </div>
+
+  <div class="flex gap-2 mt-3 items-center">
+    <button class="btn btn-primary" onclick="saveCampaign()">💾 Guardar</button>
+    <span id="save-info" class="text-muted text-sm"></span>
+  </div>
+
+  <!-- Detail tabs (emails / opens / bounces / logs) - only if editing -->
+  {% if campaign %}
+  <div class="card mt-3" style="padding:0;overflow:hidden">
+    <div class="tabs" style="padding:0 4px">
+      <button class="tab active" id="dtab-emails" onclick="showDTab('emails')">Emails</button>
+      <button class="tab" id="dtab-opens" onclick="showDTab('opens')">Aperturas</button>
+      <button class="tab" id="dtab-bounces" onclick="showDTab('bounces')">Rebotes</button>
+      <button class="tab" id="dtab-logs" onclick="showDTab('logs')">Log</button>
+    </div>
+
+    <!-- Emails pane -->
+    <div id="dpane-emails" style="padding:14px">
+      <div class="flex gap-2 mb-2 items-center">
+        <select id="filter-status" onchange="loadEmails()" style="width:auto;flex:1">
+          <option value="">Todos</option>
+          <option value="pending">Pendientes</option>
+          <option value="sent">Enviados</option>
+          <option value="failed">Fallidos</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="loadEmails()">↺</button>
+        <button class="btn btn-ghost btn-sm" onclick="resetEmails()" style="color:var(--yellow)">Reset pendientes</button>
+        <button class="btn btn-ghost btn-sm" onclick="delBounces()" style="color:var(--red)">Borrar hard bounces</button>
+      </div>
+      <div id="emails-list" style="max-height:260px;overflow-y:auto;font-size:12px">
+        <p class="text-muted text-sm">Cargando...</p>
+      </div>
+      <div id="emails-pagination" class="flex gap-2 mt-2 items-center text-sm text-muted"></div>
+    </div>
+
+    <!-- Opens pane -->
+    <div id="dpane-opens" style="padding:14px;display:none">
+      <div class="flex jbet mb-2">
+        <span class="text-muted text-sm">Últimas 100 aperturas</span>
+        <button class="btn btn-ghost btn-sm" onclick="loadOpens()">↺</button>
+      </div>
+      <div id="opens-list" style="max-height:300px;overflow-y:auto;font-size:12px">
+        <p class="text-muted text-sm">Cargando...</p>
+      </div>
+    </div>
+
+    <!-- Bounces pane -->
+    <div id="dpane-bounces" style="padding:14px;display:none">
+      <div class="flex jbet mb-2">
+        <span class="text-muted text-sm">Emails con rebote detectado</span>
+        <button class="btn btn-danger btn-sm" onclick="delBounces()">Borrar hard bounces</button>
+      </div>
+      <div id="bounces-list" style="max-height:300px;overflow-y:auto;font-size:12px">
+        <p class="text-muted">Cargando...</p>
+      </div>
+    </div>
+
+    <!-- Logs pane -->
+    <div id="dpane-logs" style="padding:14px;display:none">
+      <div class="flex jbet mb-2">
+        <span class="text-muted text-sm">Últimos 150 eventos</span>
+        <button class="btn btn-ghost btn-sm" onclick="loadLogs()">↺</button>
+      </div>
+      <div id="logs-list" style="max-height:300px;overflow-y:auto;font-size:12px;font-family:monospace">
+        <p class="text-muted">Cargando...</p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- RIGHT: Spam + Import -->
+<div>
+  <!-- Spam Score -->
+  <div class="card mb-3">
+    <div class="card-title">🛡 Spam Score</div>
+    <div class="flex items-center jbet mb-2">
+      <span id="spam-val" style="font-size:32px;font-weight:700;color:#fff">—</span>
+      <span id="spam-badge" class="badge b-gray" style="font-size:12px">Escribí algo…</span>
+    </div>
+    <div class="prog-wrap">
+      <div id="spam-fill" class="prog-fill" style="background:var(--green);width:0%"></div>
+    </div>
+    <div id="spam-hits" class="spam-hits"></div>
+  </div>
+
+  <!-- Import -->
+  <div class="card">
+    <div class="card-title">📋 Importar emails</div>
+    {% if not campaign %}
+    <p class="text-sm text-muted">Guardá la campaña primero.</p>
+    {% else %}
+    <div class="fg">
+      <label>Pegar emails (uno por línea)</label>
+      <textarea id="emails-raw" style="height:90px;font-size:12px" placeholder="user@email.com&#10;otro@email.com"></textarea>
+    </div>
+    <div class="fg">
+      <label>O subir CSV (primera columna = email)</label>
+      <input type="file" id="email-file" accept=".csv,.txt" style="padding:6px;font-size:12px">
+    </div>
+    <button class="btn btn-primary w-full" onclick="importEmails()">Importar lista</button>
+    {% endif %}
+  </div>
+</div>
+
+</div><!-- end grid -->
+{% endblock %}
+
+{% block scripts %}
+<script>
+const CID = {{ campaign[0] if campaign else 'null' }};
+let spamTimer=null, emailPage=1;
+
+// ── Tabs ──
+function showTab(t){
+  ['html','text','preview'].forEach(n=>{
+    document.getElementById('pane-'+n).style.display=n===t?'block':'none';
+    const b=document.getElementById('tab-'+n);
+    b.classList.toggle('active',n===t);
+  });
+  if(t==='preview') document.getElementById('preview-content').innerHTML=document.getElementById('c-html').value;
+}
+function showDTab(t){
+  ['emails','opens','bounces','logs'].forEach(n=>{
+    document.getElementById('dpane-'+n).style.display=n===t?'block':'none';
+    document.getElementById('dtab-'+n).classList.toggle('active',n===t);
+  });
+  if(t==='emails') loadEmails();
+  else if(t==='opens') loadOpens();
+  else if(t==='bounces') loadBounces();
+  else if(t==='logs') loadLogs();
+}
+
+// ── Save ──
+async function saveCampaign(){
+  const name=document.getElementById('c-name').value.trim();
+  const subject=document.getElementById('c-subject').value.trim();
+  if(!name||!subject){toast('Nombre y asunto son obligatorios','err');return;}
+  const r=await api('/api/campaign/save',{
+    id:CID,name,subject,
+    html_body:document.getElementById('c-html').value,
+    text_body:document.getElementById('c-text').value
+  });
+  if(r.ok){
+    toast('Campaña guardada ✓');
+    document.getElementById('save-info').textContent='Guardado '+new Date().toLocaleTimeString();
+    if(!CID) window.location='/campaign/'+r.id;
+  } else toast('Error al guardar','err');
+}
+
+// ── Queue ──
+async function startQueue(){
+  if(!CID){toast('Guardá primero','err');return;}
+  const r=await api('/api/queue/start',{campaign_id:CID});
+  if(r.ok){toast('Worker notificado — envío iniciado');updateQueueStatus();}
+}
+async function stopQueue(){
+  const r=await api('/api/queue/stop',{campaign_id:CID});
+  if(r.ok){toast('Campaña pausada');updateQueueStatus();}
+}
+
+// ── Spam ──
+function scheduleSpam(){clearTimeout(spamTimer);spamTimer=setTimeout(checkSpam,700)}
+async function checkSpam(){
+  const r=await api('/api/spam-score',{
+    subject:document.getElementById('c-subject').value,
+    html_body:document.getElementById('c-html').value,
+    text_body:document.getElementById('c-text').value
+  });
+  document.getElementById('spam-val').textContent=r.score+'/10';
+  const fill=document.getElementById('spam-fill');
+  const badge=document.getElementById('spam-badge');
+  fill.style.width=(r.score*10)+'%';
+  if(r.level==='ok'){fill.style.background='var(--green)';badge.className='badge b-green';badge.textContent='✓ Bueno';}
+  else if(r.level==='warning'){fill.style.background='var(--yellow)';badge.className='badge b-yellow';badge.textContent='⚠ Revisar';}
+  else{fill.style.background='var(--red)';badge.className='badge b-red';badge.textContent='✗ Riesgo alto';}
+  const allHits=[...r.hits.map(h=>({label:h.word+(h.count>1?' ×'+h.count:''),pts:h.pts*(h.count||1)})),
+                  ...r.extras.map(e=>({label:e.check,pts:e.pts}))];
+  document.getElementById('spam-hits').innerHTML=allHits.length
+    ? allHits.map(h=>{const c=h.pts>=3?'var(--red)':h.pts>=2?'var(--yellow)':'var(--muted)';
+        return `<div class="spam-row"><span>${h.label}</span><span style="color:${c};font-weight:600">+${h.pts}</span></div>`;}).join('')
+    : '<span class="text-muted text-sm">Sin palabras problemáticas 🎉</span>';
+}
+
+// ── Import ──
+async function importEmails(){
+  if(!CID){toast('Guardá primero','err');return;}
+  const fd=new FormData();
+  fd.append('campaign_id',CID);
+  fd.append('emails',document.getElementById('emails-raw').value);
+  const f=document.getElementById('email-file').files[0];
+  if(f) fd.append('file',f);
+  const r=await fetch('/api/emails/import',{method:'POST',body:fd}).then(x=>x.json());
+  if(r.ok){toast(r.imported+' importados, '+r.skipped+' duplicados');document.getElementById('emails-raw').value='';loadEmails();loadStats();}
+}
+
+// ── Email list ──
+async function loadEmails(){
+  if(!CID)return;
+  const status=document.getElementById('filter-status')?.value||'';
+  const r=await api('/api/emails/list/'+CID+'?page='+emailPage+'&status='+status,null,'GET');
+  let h=`<div class="text-muted mb-2 text-xs">Total: <strong style="color:#fff">${r.total}</strong></div>`;
+  r.rows.forEach(([id,email,status,sent_at,error,bounce])=>{
+    const c=status==='sent'?'var(--green)':status==='failed'?'var(--red)':'var(--muted)';
+    const bt=bounce?`<span style="color:var(--red);margin-left:4px">[${bounce} bounce]</span>`:'';
+    h+=`<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid var(--border)">
+      <span style="overflow:hidden;text-overflow:ellipsis;max-width:220px">${email}</span>
+      <span style="color:${c}">${status}${bt}</span>
+    </div>`;
+  });
+  document.getElementById('emails-list').innerHTML=h;
+  const pages=Math.ceil(r.total/50);
+  let pg='';
+  if(pages>1){
+    pg=`<button class="btn btn-ghost btn-xs" onclick="emailPage=Math.max(1,emailPage-1);loadEmails()" ${emailPage<=1?'disabled':''}>‹</button>
+        <span class="text-xs">${emailPage}/${pages}</span>
+        <button class="btn btn-ghost btn-xs" onclick="emailPage=Math.min(${pages},emailPage+1);loadEmails()" ${emailPage>=pages?'disabled':''}>›</button>`;
+  }
+  document.getElementById('emails-pagination').innerHTML=pg;
+}
+
+async function resetEmails(){
+  if(!confirm('¿Resetear todos a pendiente?'))return;
+  const r=await api('/api/emails/reset/'+CID);
+  if(r.ok){toast('Emails reseteados');loadEmails();loadStats();}
+}
+async function delBounces(){
+  if(!confirm('¿Borrar todos los hard bounces?'))return;
+  const r=await api('/api/emails/delete-bounces/'+CID);
+  if(r.ok){toast('Hard bounces eliminados');loadEmails();loadStats();}
+}
+
+// ── Opens ──
+async function loadOpens(){
+  if(!CID)return;
+  const r=await api('/api/opens/'+CID,null,'GET');
+  document.getElementById('opens-list').innerHTML=r.length
+    ? r.map(([email,ts,ip])=>`<div style="display:flex;gap:12px;padding:3px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--blue)">👁</span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis">${email}</span>
+        <span class="text-muted">${fmtDate(ts)}</span>
+      </div>`).join('')
+    : '<span class="text-muted text-sm">Sin aperturas registradas aún</span>';
+}
+
+// ── Bounces ──
+async function loadBounces(){
+  if(!CID)return;
+  const r=await api('/api/emails/list/'+CID+'?status=failed',null,'GET');
+  const bounces=r.rows.filter(row=>row[5]);
+  document.getElementById('bounces-list').innerHTML=bounces.length
+    ? bounces.map(([id,email,status,sent_at,error,bounce])=>`
+        <div style="padding:4px 0;border-bottom:1px solid var(--border)">
+          <div class="flex jbet"><span>${email}</span><span class="badge ${bounce==='hard'?'b-red':'b-yellow'}">${bounce}</span></div>
+          ${error?`<div class="text-xs text-muted">${error}</div>`:''}
+        </div>`).join('')
+    : '<span class="text-muted text-sm">Sin rebotes detectados 🎉</span>';
+}
+
+// ── Logs ──
+async function loadLogs(){
+  if(!CID)return;
+  const r=await api('/api/logs/'+CID,null,'GET');
+  document.getElementById('logs-list').innerHTML=r.length
+    ? r.map(([email,status,ts,error])=>{
+        const c=status==='sent'?'var(--green)':status.startsWith('bounce')?'var(--yellow)':'var(--red)';
+        return `<div style="padding:2px 0;border-bottom:1px solid var(--border)">
+          <span style="color:${c}">${status==='sent'?'✓':'✗'}</span>
+          <span style="margin:0 6px">${email}</span>
+          <span class="text-muted text-xs">${fmtDate(ts)}</span>
+          ${error?`<div class="text-xs" style="color:var(--red);opacity:.7">${error}</div>`:''}
+        </div>`;}).join('')
+    : '<span class="text-muted text-sm">Sin eventos aún</span>';
+}
+
+// ── Stats polling ──
+async function loadStats(){
+  if(!CID)return;
+  const r=await api('/api/queue/status/'+CID,null,'GET');
+  document.getElementById('st-total').textContent=r.total;
+  document.getElementById('st-pending').textContent=r.pending;
+  document.getElementById('st-sent').textContent=r.sent;
+  document.getElementById('st-opens').textContent=r.unique_opens;
+  document.getElementById('st-open-rate').textContent=r.open_rate+'% open rate';
+  document.getElementById('st-bounced').textContent=r.bounced;
+  document.getElementById('st-bounce-rate').textContent=r.bounce_rate+'% bounce rate';
+  document.getElementById('st-unsubs').textContent=r.unsubs;
+  document.getElementById('st-unsub-rate').textContent=r.unsub_rate+'% unsub rate';
+  document.getElementById('st-failed').textContent=r.failed;
+  document.getElementById('st-today').textContent=r.sent_today;
+  document.getElementById('st-limit').textContent='/ '+r.daily_limit+' límite';
+  const pct=r.total>0?(r.sent/r.total*100).toFixed(1):0;
+  document.getElementById('prog-fill').style.width=pct+'%';
+  // buttons
+  const running=r.campaign_status==='sending';
+  document.getElementById('btn-start').style.display=running?'none':'inline-flex';
+  document.getElementById('btn-stop').style.display=running?'inline-flex':'none';
+  // badge
+  const bd=document.getElementById('camp-status-badge');
+  const map={sending:'<span class="badge b-green">▶ Enviando</span>',paused:'<span class="badge b-yellow">⏸ Pausado</span>',done:'<span class="badge b-blue">✓ Finalizado</span>',draft:'<span class="badge b-gray">Borrador</span>'};
+  bd.innerHTML=map[r.campaign_status]||map.draft;
+}
+
+// ── Init ──
+if(CID){
+  loadEmails();
+  loadLogs();
+  loadStats();
+  setInterval(loadStats,20000);
+  setInterval(()=>{loadEmails();loadLogs();},30000);
+}
+checkSpam();
+</script>
+{% endblock %}
